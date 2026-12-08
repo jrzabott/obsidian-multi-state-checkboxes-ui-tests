@@ -1,16 +1,16 @@
-# UI tests for Multi-State Checkboxes in Obsidian's Reading view
+# UI tests for Multi-State Checkboxes in Obsidian's Reading view and Live Preview
 
 This repo proves two things, with real clicks in a running Obsidian:
 
 1. **The bug is real.** In Reading view, the [Multi-State Checkboxes](https://github.com/wolfm/obsidian-multi-state-checkboxes) plugin, version 1.0.2, often fails when you click a checkbox. Sometimes **nothing changes**. Sometimes **a different line changes**, and sometimes **a different file** changes.
 2. **The fix works.** The build from [the pull request that fixes it](https://github.com/wolfm/obsidian-multi-state-checkboxes/pull/5) passes every case.
 
-One script, the same 10 test cases, run twice:
+One script, the same test cases, run twice. Most cases click in Reading view. A few click in Live Preview (the editing view that hides the markdown), to show that the fix doesn't break it.
 
 | Run | Plugin build | Result |
 |---|---|---|
-| **Before** | 1.0.2 (the released version) | **1 of 10 pass** |
-| **After** | the PR build | **10 of 10 pass** |
+| **Before** | 1.0.2 (the released version) | **11 of 24 pass** |
+| **After** | the PR build | **24 of 24 pass** |
 
 Full output: [`results/before.txt`](results/before.txt) and [`results/after.txt`](results/after.txt).
 
@@ -28,12 +28,13 @@ Version 1.0.2 finds the line like this: "the clicked checkbox is the 3rd one on 
 
   Either way, **the click does nothing**. The plugin also blocks Obsidian's own toggle, so nothing happens at all.
 - **Callouts and blockquotes.** A task like `> - [ ] inside` shows up on screen, but 1.0.2's pattern doesn't allow the `>` at the start, so it isn't counted in the file. The counts go out of step, and **the click changes the wrong task**, or nothing.
-- **Code blocks and frontmatter.** A line like `- [ ] fake` inside a code block, or inside the properties at the top of the note, is **not** a checkbox on screen, but 1.0.2 still counts it in the file. **The click changes that hidden line.**
+- **Code blocks and frontmatter.** A line like `- [ ] fake` inside a code block (fenced with ```` ``` ```` or with `~~~`), or inside the properties at the top of the note, is **not** a checkbox on screen, but 1.0.2 still counts it in the file. **The click changes that hidden line.**
 - **Embedded notes.** When a note embeds another note (`![[embedded]]`), the embedded checkboxes appear on screen, but 1.0.2 always edits the note you have open. **The click changes the host note, not the embedded one.**
+- **Heading embeds.** When a note embeds only one heading of another note (`![[note#Heading]]`), 1.0.2 again changes a task in the host note. The PR can't map this click to a line safely, so it lists this as a known limit. The safe result for a known limit is that **nothing changes**.
 
 ## The premises (what we take as true, and why)
 
-1. **Test like a person.** The bug is about clicking, so the test clicks. We don't call the plugin's functions directly: we open the note in Reading view, find the checkbox on screen, and send a real mouse click.
+1. **Test like a person.** The bug is about clicking, so the test clicks. We don't call the plugin's functions directly: we open the note in Reading view (or in Live Preview), find the checkbox on screen, and send a real mouse click.
 2. **A real click means a trusted click.** We use Electron's `webContents.sendInputEvent`. It goes through Chromium's normal input handling, so the page gets the same trusted `mousedown`, `mouseup` and `click` events as a hand click. We send only the mouse down and the mouse up; Chromium turns that pair into a click by itself, just like with a real mouse. A JavaScript `element.click()` would skip the `mousedown` that the plugin listens to, so it wouldn't be a fair test.
 3. **Judge by the bytes on disk, not by the screen.** The screen can look right while the file is wrong. After every click we read every test file back and compare it, byte by byte, with what it should be.
 4. **"Correct" is strict.** A case passes only if:
@@ -52,35 +53,78 @@ Version 1.0.2 finds the line like this: "the clicked checkbox is the 3rd one on 
    - Obsidian itself says the vault it has open with that name lives in that same folder.
 
    So a typo in the path can't make it write into your real notes.
+9. **Live Preview is tested too.** The PR changes code that Live Preview also uses, so a few cases open the note in Live Preview and click there. The judge is the same: the bytes on disk.
+10. **A click inside an inline embed must change nothing.** In Live Preview, a task line can hold an embedded note (`- [ ] holder ![[inline-source]]`). The embedded note's tasks are drawn inside that line, but they live in another file. The plugin leaves every checkbox inside an embed alone in Live Preview. So a click on the embedded task must change no file at all: not the host line, and not the other note.
+11. **A known limit is tested as "nothing changes", never as "something changes".** When the plugin can't tell which line a click belongs to, the only safe result is that no file changes. So for a known limit, the test passes only if **every test file stays byte for byte the same**. It never passes because "some line changed": a change there would be a guess, and a guess can hit the wrong line.
 
 ## The test cases
 
-| # | Case | Note | Click | Should change | What it proves |
-|---|---|---|---|---|---|
-| 1 | LF control | `lf.md` | bravo | `lf.md` | A normal file. Must pass on every version, or the test setup is broken. |
-| 2 | CRLF | `crlf.md` | bravo | `crlf.md` | Windows line endings work. |
-| 3 | Lone CR | `cr.md` | bravo | `cr.md` | Old Mac line endings work. |
-| 4 | Mixed endings | `mixed.md` | bravo | `mixed.md` | Each line keeps its own ending. |
-| 5 | Callout | `callout.md` | after | `callout.md` | A task after a callout task changes, not a different one. |
-| 6 | Callout inside | `callout.md` | inside | `callout.md` | A task inside a callout changes. |
-| 7 | Blockquote | `blockquote.md` | after | `blockquote.md` | A task after a quoted task changes, not a different one. |
-| 8 | Code block | `code.md` | real | `code.md` | A `- [ ]` inside a code block doesn't count. |
-| 9 | Frontmatter | `frontmatter.md` | real | `frontmatter.md` | A `- [ ]` inside frontmatter doesn't count. |
-| 10 | Embed | `embed-host.md` | inner | `embedded.md` | A task in an embedded note changes that note, not the host. |
+| # | Case | View | Note | Click | Should change | What it proves |
+|---|---|---|---|---|---|---|
+| 1 | LF control | Reading | `lf.md` | bravo | `lf.md` | A normal file. Must pass on every version, or the test setup is broken. |
+| 2 | CRLF | Reading | `crlf.md` | bravo | `crlf.md` | Windows line endings work. |
+| 3 | Lone CR | Reading | `cr.md` | bravo | `cr.md` | Old Mac line endings work. |
+| 4 | Mixed endings | Reading | `mixed.md` | bravo | `mixed.md` | Each line keeps its own ending. |
+| 5 | Callout | Reading | `callout.md` | after | `callout.md` | A task after a callout task changes, not a different one. |
+| 6 | Callout inside | Reading | `callout.md` | inside | `callout.md` | A task inside a callout changes. |
+| 7 | Blockquote | Reading | `blockquote.md` | after | `blockquote.md` | A task after a quoted task changes, not a different one. |
+| 8 | Code block | Reading | `code.md` | real | `code.md` | A `- [ ]` inside a ```` ``` ```` code block doesn't count. |
+| 9 | Frontmatter | Reading | `frontmatter.md` | real | `frontmatter.md` | A `- [ ]` inside frontmatter doesn't count. |
+| 10 | Embed | Reading | `embed-host.md` | inner | `embedded.md` | A task in an embedded note changes that note, not the host. |
+| 11 | Fence in list | Reading | `fence-in-list.md` | real | `fence-in-list.md` | A code fence that sits inside a list item still hides the `- [ ]` in it. (Raised in the PR review.) |
+| 12 | HTML comment | Reading | `html-comment.md` | apple | `html-comment.md` | Backticks inside HTML comments are not a code fence, so the task after them still counts. (Raised in the PR review.) |
+| 13 | Indented code | Reading | `indented-code.md` | real | `indented-code.md` | A `- [ ]` in indented code (four spaces at the start) doesn't count. (Raised in the PR review.) |
+| 14 | Tilde fence | Reading | `tilde.md` | real | `tilde.md` | A `- [ ]` inside a `~~~` code block doesn't count. |
+| 15 | Nested task | Reading | `nested.md` | child | `nested.md` | Clicking a task inside another task changes the inner one, not the outer one. |
+| 16 | Ordered list | Reading | `ordered.md` | second | `ordered.md` | A numbered task (`2. [ ]`) works like `- [ ]`. |
+| 17 | Long note | Reading | `long.md` | bottom | `long.md` | A task far down a long note, drawn late by Reading view, still changes its own line. |
+| 18 | Done task above | Reading | `ticked.md` | pending | `ticked.md` | A ticked task above the clicked one stays ticked. |
+| 19 | Heading embed | Reading | `heading-host.md` | late | **nothing** | Known limit. A task in a heading embed (`![[heading-source#Part B]]`) can't be mapped safely, so **no file may change**: not the host, not the source. |
+| 20 | BOM | Reading | `bom.md` | bravo | `bom.md` | A note that starts with a byte order mark (BOM, three invisible bytes some Windows editors write) changes the task and keeps the BOM. |
+| 21 | Live plain | Live Preview | `lf.md` | bravo | `lf.md` | A normal task line in Live Preview still works. |
+| 22 | Live callout inside | Live Preview | `callout.md` | inside | `callout.md` | A task inside a callout works in Live Preview too. There the whole callout is drawn as one block (a widget), not line by line. |
+| 23 | Live blockquote | Live Preview | `blockquote.md` | after | `blockquote.md` | A task after a quoted task changes in Live Preview. (Live Preview draws no checkbox for the quoted task itself, so there is nothing to click there.) |
+| 24 | Live inline embed | Live Preview | `inline-host.md` | embedded-task | **nothing** | The task line `holder` holds an inline embed of `inline-source.md`. Clicking the embedded task must change **no file**: not the host line, and not the embedded note. |
 
 The exact bytes of every note are at the top of [`run_ui_tests.py`](run_ui_tests.py), with a comment on each one.
 
 ## Results
 
-**Before (1.0.2): 1 of 10 pass.**
-- 5 cases: **nothing changes** (CRLF, lone CR, mixed, callout, blockquote).
-- 4 cases: **the wrong thing changes.**
+**Before (1.0.2): 11 of 24 pass.**
+- 11 cases pass: LF control, Fence in list, HTML comment, Indented code, Nested task, Ordered list, Long note, Done task above, BOM, Live plain, Live blockquote.
+- 6 cases: **nothing changes.**
+  - Reading view: CRLF, Lone CR, Mixed endings, Callout, Blockquote.
+  - Live Preview: Live callout inside.
+- 7 cases: **the wrong thing changes.**
   - Callout inside: `after` changes instead of `inside`.
-  - Code block: `fake`, inside the code block, changes.
-  - Frontmatter: `hidden`, inside the frontmatter, changes.
-  - Embed: the **host** note changes instead of the embedded one.
+  - Code block: `fake`, inside the code block, changes instead of `real`.
+  - Frontmatter: `hidden`, inside the frontmatter, changes instead of `real`.
+  - Tilde fence: `fake`, inside the `~~~` code block, changes instead of `real`.
+  - Embed: the **host** note changes (`host`) instead of the embedded one.
+  - Heading embed: the **host** note changes (`top`). For this known limit, nothing may change.
+  - Live inline embed: the **host** line changes (`holder`) when you click the checkbox inside the embed.
 
-**After (PR build): 10 of 10 pass.** In every case only the clicked task changes, in the right file, and every other byte stays the same.
+**After (PR build): 24 of 24 pass.** In every case where a task should change, only the clicked task changes, in the right file, and every other byte stays the same (line endings and the byte order mark included). In the two cases where nothing may change (Heading embed, Live inline embed), no file changes at all.
+
+The PR build here has **no fallback count**. An earlier version of the PR fell back to counting checkboxes (the 1.0.2 way) when it couldn't find the exact line of a click. The PR removed that fallback. Now, when the plugin can't find the exact line, **the click changes nothing**. That is why the heading embed case passes: it is a click the plugin can't map, and nothing changes.
+
+## How it works
+
+Every case runs the same steps:
+
+1. **Write every test note again**, byte by byte, so the case starts clean.
+2. **Open the note** in the view the case asks for. In Obsidian's own words, Reading view is mode `preview`, and Live Preview is mode `source` with `source: false`. (Mode `source` with `source: true` is plain Source mode, which shows raw markdown and has no checkboxes.)
+3. **Find the checkbox** by the text of its task, and scroll it into view.
+   - In Reading view, every task is a list item (`li`) with a checkbox in it.
+   - In Live Preview, the note is a text editor. Each line is one element with the class `cm-line`, and the checkbox sits on that line, with no list item around it. Some blocks, like a callout or an embedded note, are drawn as one finished piece (a widget), and inside such a widget the tasks are list items again. So the finder takes the text of the checkbox's own list item when it has one, and the text of its own line when it doesn't.
+   - The finder looks at a task's **own** text only: without the tasks nested inside it, and without any embedded note inside it. Otherwise a task line that holds an inline embed would also "end with" the embedded task's text.
+   - In Live Preview, the finder first puts the text cursor on the first line of the note (the title), away from every task. This is a precaution. Live Preview may show the raw markdown near the cursor, and raw markdown has no checkbox. The finder only moves the cursor when it is not on the first line already, because moving it also scrolls the editor.
+   - Before it gives a position, it checks that the checkbox itself is really at that point on screen (`document.elementFromPoint`). If something else is there, it tries again later, so a click never misses.
+4. **Click it** with a real mouse down and mouse up (see premise 2).
+5. **In Live Preview, save the note.** In Reading view the plugin writes the file at once. In Live Preview the plugin changes the text in the editor, and Obsidian writes it to disk about 2 seconds later. So after a Live Preview click the script asks the note to save now, and waits. Without this, the judge would read the disk too early, and the late save would land in the next case.
+6. **Read every test file back from disk** and judge it (see premise 4).
+
+The results table has a **View** column, so you can see for each case whether the click happened in Reading view (`reading`) or in Live Preview (`live`).
 
 ## How to run it yourself
 
@@ -98,7 +142,7 @@ python run_ui_tests.py --vault-name msc-testvault --vault-path PATH/TO/msc-testv
 python run_ui_tests.py --vault-name msc-testvault --vault-path PATH/TO/msc-testvault --build builds/pr-fix --run after
 ```
 
-Keep the test vault's Obsidian window open, in front and not minimized while it runs. The clicks need a rendered page. Each run takes about a minute. The script ends with exit code 0 when every case passes and 1 when any case fails, so the "before" run ends with 1 on purpose.
+Keep Obsidian open with the test vault while it runs. You don't have to bring the window to the front yourself: before the first case, the script brings it on screen by itself (it restores it if it is minimized, shows it and focuses it). It needs that, because the clicks need a drawn page. Please don't minimize or hide the window while the run is going. Each run takes a few minutes. The script ends with exit code 0 when every case passes and 1 when any case fails, so the "before" run ends with 1 on purpose.
 
 ## What's in this repo
 
@@ -115,13 +159,17 @@ Keep the test vault's Obsidian window open, in front and not minimized while it 
 - **Obsidian's `eval` gives up after about a second** and prints nothing. So every step is a short `eval`, and the waiting happens in Python.
 - **A top-level `return` in `eval` only works when the code also uses `await`.** So every snippet uses `await` somewhere; when it has nothing real to wait for, it uses `await 1`.
 - **The CLI's `dev:cdp` command failed silently** on our machine. Electron's `sendInputEvent` worked, and gives the same trusted events.
+- **A hidden window draws nothing.** When the Obsidian window is minimized or hidden, Reading view leaves the page empty. No checkbox can be found, and no click can land. That's why the script brings the window on screen before it starts.
+- **Reading view draws long notes lazily.** It only draws the part of the note that is near the screen. A task at the bottom of a long note isn't on the page until you scroll near it. So the finder scrolls down and looks again, up to 15 tries, about one second apart.
+- **Ordered tasks are written `2. [ ]`, not `- [ ]`.** So the judge looks for `[ ] label` on the line, without the `- ` in front. That works for both kinds of list.
+- **A task's text on the page includes the tasks nested inside it.** The text of `parent` also holds the text of `child`. So the finder matches a task by its own text only, without the nested tasks. Otherwise it could pick the wrong one.
 - **The CLI's `plugin:disable` / `plugin:enable` didn't reload the plugin code.** Turning the plugin off and on from inside the app (`app.plugins.disablePlugin` then `enablePluginAndSave`) did. That's why the script checks which code is loaded before every run.
 
 ## Limits
 
 - Tested on **Obsidian 1.15.1, Windows 11**, at one window size. Other versions or platforms may render differently.
 - The clicks use window positions, so Obsidian's zoom must be at 100%. At other zoom levels the click misses the checkbox, and even the LF control case fails.
-- It covers the 10 cases above. Not covered: heading or block embeds (`![[note#Heading]]`), Canvas and hover popovers. The PR lists those as known limits too.
+- It covers the cases above. Heading embeds are tested only as a known limit: the test checks that nothing changes. Not covered: block embeds (`![[note#^block]]`), Canvas and hover popovers. The PR lists those as known limits too.
 - It clicks once per case. Cycling through every status isn't tested here. The plugin's own unit tests cover that.
 
 ## Credits and license
