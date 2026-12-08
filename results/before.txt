@@ -1,0 +1,14 @@
+
+=== BEFORE: build 1.0.2 ===
+Case             Expected                                   Actual                                             Result
+LF control       'bravo' -> [/] in lf.md only               'bravo' -> [/], other bytes unchanged              PASS
+CRLF             'bravo' -> [/] in crlf.md only             nothing changed                                    FAIL
+Lone CR          'bravo' -> [/] in cr.md only               nothing changed                                    FAIL
+Mixed endings    'bravo' -> [/] in mixed.md only            nothing changed                                    FAIL
+Callout          'after' -> [/] in callout.md only          nothing changed                                    FAIL
+Callout inside   'inside' -> [/] in callout.md only         'after' -> [/] instead of 'inside'                 FAIL
+Blockquote       'after' -> [/] in blockquote.md only       nothing changed                                    FAIL
+Code block       'real' -> [/] in code.md only              'fake' -> [/] instead of 'real'                    FAIL
+Frontmatter      'real' -> [/] in frontmatter.md only       'hidden' -> [/] instead of 'real'                  FAIL
+Embed            'inner' -> [/] in embedded.md only         changed embed-host.md: 'host' -> [/]               FAIL
+--- 1/10 passed

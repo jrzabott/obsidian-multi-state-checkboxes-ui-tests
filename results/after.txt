@@ -1,0 +1,14 @@
+
+=== AFTER: build pr-fix ===
+Case             Expected                                   Actual                                             Result
+LF control       'bravo' -> [/] in lf.md only               'bravo' -> [/], other bytes unchanged              PASS
+CRLF             'bravo' -> [/] in crlf.md only             'bravo' -> [/], other bytes unchanged              PASS
+Lone CR          'bravo' -> [/] in cr.md only               'bravo' -> [/], other bytes unchanged              PASS
+Mixed endings    'bravo' -> [/] in mixed.md only            'bravo' -> [/], other bytes unchanged              PASS
+Callout          'after' -> [/] in callout.md only          'after' -> [/], other bytes unchanged              PASS
+Callout inside   'inside' -> [/] in callout.md only         'inside' -> [/], other bytes unchanged             PASS
+Blockquote       'after' -> [/] in blockquote.md only       'after' -> [/], other bytes unchanged              PASS
+Code block       'real' -> [/] in code.md only              'real' -> [/], other bytes unchanged               PASS
+Frontmatter      'real' -> [/] in frontmatter.md only       'real' -> [/], other bytes unchanged               PASS
+Embed            'inner' -> [/] in embedded.md only         'inner' -> [/], other bytes unchanged              PASS
+--- 10/10 passed
