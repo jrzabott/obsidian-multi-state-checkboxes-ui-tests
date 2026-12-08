@@ -1,6 +1,6 @@
 """
-Clicks checkboxes in Obsidian's Reading view, like a person would, and checks
-what really changed in the files on disk.
+Clicks checkboxes in Obsidian's Reading view and Live Preview, like a person
+would, and checks what really changed in the files on disk.
 
 What this is for
 ----------------
@@ -8,6 +8,10 @@ The Multi-State Checkboxes plugin changes a checkbox when you click it. In
 Reading view it has to work out which line of the file the clicked checkbox
 belongs to. Version 1.0.2 gets that wrong in several cases: sometimes nothing
 changes, and sometimes a different line (or even a different file) changes.
+
+The plugin also handles clicks in Live Preview (the editing view that hides
+the markdown and shows checkboxes). A few cases click there too, so we see
+that the fix for Reading view did not break Live Preview.
 
 This script shows the problem and shows the fix. You run it twice:
   - once with the old plugin build (we call that run "before"),
@@ -36,8 +40,12 @@ What one test case does, step by step
 1. Write every test note to disk again, byte by byte, so each case starts clean.
    The line endings (LF, CRLF or a lone CR) are part of the test, so we write
    bytes, not text.
-2. Open the note in Reading view.
+2. Open the note in Reading view, or in Live Preview for the Live Preview
+   cases.
 3. Find the checkbox we want by the text next to it, and scroll it into view.
+   In Live Preview we first put the text cursor on the first line (the
+   title), because Live Preview shows the raw markdown of the line the cursor
+   is on, and then that line has no checkbox to click.
 4. Click it with a real mouse event. We use Electron's sendInputEvent, which
    goes through Chromium's normal input pipeline, so the page receives the same
    trusted events as a hand click. We send a mouse down and a mouse up;
@@ -142,16 +150,78 @@ NOTES = {
     # embedded.md, so clicking it must change embedded.md, never the host.
     "embed-host.md": "# Host\n\n- [ ] host\n\n![[embedded]]\n",
     "embedded.md": "- [ ] inner\n",
+
+    # Three cases raised in the second review of the PR. Each one hides a
+    # "- [ ]" line that Obsidian shows as code, not as a checkbox. A plugin that
+    # counts checkboxes would change the hidden line instead of the one you click.
+    # A code fence that sits inside a list item:
+    "fence-in-list.md": "# Fence in list\n\n- ```\n  > - [ ] fake\n  ```\n- [ ] real\n",
+    # Backticks inside HTML comments look like fences, but they are not:
+    "html-comment.md": "# Comment\n\n<!--\n```\n-->\n- [ ] apple\n<!--\n```\n-->\n- [ ] banana\n",
+    # Four spaces at the start make a line indented code:
+    "indented-code.md": "# Indented\n\n    > - [ ] fake\n\n- [ ] real\n",
+
+    # A code fence made of tildes instead of backticks.
+    "tilde.md": "# Tilde\n\n~~~\n- [ ] fake\n~~~\n\n- [ ] real\n",
+
+    # A task inside another task. Clicking the inner one must not change the outer one.
+    "nested.md": "# Nested\n- [ ] parent\n    - [ ] child\n",
+
+    # A numbered list of tasks.
+    "ordered.md": "# Ordered\n1. [ ] first\n2. [ ] second\n",
+
+    # A long note. Reading view only draws what is near the screen, so the task
+    # at the bottom is drawn late. The click must still find its own line.
+    "long.md": "# Long\n\n" + "".join(f"Paragraph {i} of filler text.\n\n" for i in range(1, 201)) + "- [ ] bottom\n",
+
+    # A task that is already done sits above the one we click. It must stay as it is.
+    "ticked.md": "# Ticked\n- [x] finished\n- [ ] pending\n",
+
+    # A note that embeds only one heading of another note. The PR lists this as
+    # a known limit: the plugin can't map the click safely, so the right result
+    # is that NOTHING changes (1.0.2 changes the host note instead).
+    "heading-host.md": "# Heading host\n\n- [ ] top\n\n![[heading-source#Part B]]\n",
+    "heading-source.md": "# Source\n\n## Part A\n- [ ] early\n\n## Part B\n- [ ] late\n",
+
+    # A note that starts with a byte order mark (BOM). Some Windows editors put
+    # these three invisible bytes (EF BB BF) at the very start of a file. A
+    # click must change the task and keep the BOM: the BOM is part of the file.
+    "bom.md": "\ufeff# BOM\n- [ ] alpha\n- [ ] bravo\n",
+
+    # For Live Preview only. The task line "holder" also holds an inline embed
+    # of another note, and that note has a task of its own. The embedded task
+    # lives in inline-source.md, and Live Preview's plugin code leaves every
+    # checkbox inside an embed alone. So clicking "embedded-task" must change
+    # NOTHING: not the host line that holds the embed, and not the other note.
+    "inline-host.md": "# Inline host\n- [ ] holder ![[inline-source]]\n",
+    "inline-source.md": "- [ ] embedded-task\n",
 }
+
+# The BOM in bom.md is written as the escape \ufeff, so it stays visible in
+# the source. This check makes sure nobody removed it by accident. Without
+# it, the BOM case would test a plain file and pass for the wrong reason.
+assert NOTES["bom.md"].startswith("\ufeff"), "bom.md must start with a BOM"
+
+# The BOM in bom.md is written as the escape \ufeff, so it stays visible in
+# the source. This check makes sure nobody removed it by accident. Without
+# it, the BOM case would test a plain file and pass for the wrong reason.
+assert NOTES["bom.md"].startswith("\ufeff"), "bom.md must start with a BOM"
 
 
 # ---------------------------------------------------------------------------
 # The test cases.
 #
 # Each row: (case name, note to open, text of the task to click,
-#            file that should change).
+#            file that should change, view).
+# "File that should change" is None when NO file may change at all.
+# The view is "reading" (Reading view) or "live" (Live Preview). When a row
+# has no view, it is "reading". That is why the Reading view rows below have
+# only four parts.
 # The comment at the end of each row says what the case proves.
 # ---------------------------------------------------------------------------
+READING = "reading"
+LIVE = "live"
+
 CASES = [
     ("LF control", "lf.md", "bravo", "lf.md"),                      # a normal file, should always work
     ("CRLF", "crlf.md", "bravo", "crlf.md"),                        # Windows line endings
@@ -163,7 +233,37 @@ CASES = [
     ("Code block", "code.md", "real", "code.md"),                   # a '- [ ]' inside code must not count
     ("Frontmatter", "frontmatter.md", "real", "frontmatter.md"),    # a '- [ ]' inside frontmatter must not count
     ("Embed", "embed-host.md", "inner", "embedded.md"),             # a task inside an embedded note
+    ("Fence in list", "fence-in-list.md", "real", "fence-in-list.md"),  # a fence inside a list item
+    ("HTML comment", "html-comment.md", "apple", "html-comment.md"),    # backticks inside comments
+    ("Indented code", "indented-code.md", "real", "indented-code.md"),  # four-space indented code
+    ("Tilde fence", "tilde.md", "real", "tilde.md"),                # a ~~~ code fence must not count
+    ("Nested task", "nested.md", "child", "nested.md"),             # the inner task, not the outer one
+    ("Ordered list", "ordered.md", "second", "ordered.md"),         # "2. [ ]" works like "- [ ]"
+    ("Long note", "long.md", "bottom", "long.md"),                  # a task drawn late, far down the note
+    ("Done task above", "ticked.md", "pending", "ticked.md"),       # a ticked task above stays ticked
+    ("Heading embed", "heading-host.md", "late", None),             # known limit: nothing may change
+    ("BOM", "bom.md", "bravo", "bom.md"),                           # the byte order mark at the start stays
+
+    # Live Preview cases. Same judge, same bytes on disk, other view.
+    ("Live plain", "lf.md", "bravo", "lf.md", LIVE),                    # a normal task line
+    ("Live callout inside", "callout.md", "inside", "callout.md", LIVE),  # a task inside a callout widget
+    # Live Preview draws no checkbox for a quoted task ("> - [ ]"): it shows the
+    # raw text, so there is nothing to click. We click the task after the quote,
+    # which proves the quoted line does not throw the click off.
+    ("Live blockquote", "blockquote.md", "after", "blockquote.md", LIVE),
+    ("Live inline embed", "inline-host.md", "embedded-task", None, LIVE),  # inside an inline embed: nothing may change
 ]
+
+
+def case_parts(row):
+    """
+    Return the five parts of one case row: (case, note, label, target, view).
+
+    A row may leave out the view. Then the view is "reading".
+    """
+    if len(row) == 4:
+        return (*row, READING)
+    return row
 
 
 # ---------------------------------------------------------------------------
@@ -205,6 +305,18 @@ def js(vault_name, code):
     return output.strip()
 
 
+# Brings the test vault's window back on screen. Reading view only draws a
+# note while its window is visible: in a minimized or hidden window the page
+# stays empty, and no checkbox can be found or clicked.
+SHOW_WINDOW = """
+  const electron = window.require('electron');
+  const win = (electron.remote || window.require('@electron/remote')).getCurrentWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  await 1; return document.visibilityState;
+"""
+
 # Turns the plugin off and on again from inside the app, so Obsidian reads
 # main.js (and data.json) from disk again. (In our tests the CLI's
 # plugin:disable and plugin:enable didn't reload the code, so we do it this
@@ -236,38 +348,118 @@ LOADED_HANDLER = f"""
   return plugin ? plugin.applyAtCheckboxInReadingMode.toString() : 'NOT LOADED';
 """
 
-# Opens a note in Reading view, in the tab that is open now.
+# Opens a note in the tab that is open now, in the view the case asks for.
 # getLeaf(false) means "give me the tab that is open now, don't make a new
 # one". ("Leaf" is Obsidian's word for a tab or pane.) Note: if that tab is
 # pinned, Obsidian opens a new tab instead, so don't pin tabs in the test vault.
-# 'preview' is Obsidian's internal name for Reading view.
+# The %s is the view state, made by view_state() below.
 OPEN_NOTE = """
   const leaf = app.workspace.getLeaf(false);
-  leaf.setViewState({type:'markdown', state:{file:'%s', mode:'preview'}, active:true});
+  leaf.setViewState({type:'markdown', state:%s, active:true});
   await 1; return 'opened';
 """
+
+
+def view_state(note, view):
+    """
+    Return the view state for OPEN_NOTE, as JavaScript object text.
+
+    Obsidian's internal names for the views are a bit odd:
+      - Reading view is mode 'preview'.
+      - Live Preview is mode 'source' with source set to false.
+        (Mode 'source' with source set to true is the plain Source mode,
+        which shows the raw markdown and has no checkboxes to click.)
+    """
+    if view == LIVE:
+        state = {"file": note, "mode": "source", "source": False}
+    else:
+        state = {"file": note, "mode": "preview"}
+    # JSON is valid JavaScript here, and it puts quotes around the file name
+    # for us.
+    return json.dumps(state)
+
 
 # Finds the checkbox whose task text ends with the given label, scrolls it
 # into view, and returns the middle of the checkbox as "x,y" (in window
 # pixels), for example "412,305". If it isn't on screen yet, it returns
 # "NOTFOUND" followed by the task texts it did see, separated by "|".
+# It also returns "NOTFOUND" if the checkbox is not really at that point
+# (something covers it, or the page is still moving). A click there would
+# miss, and a missed click changes no file. The cases where no file may
+# change ("Heading embed", "Live inline embed") pass when no file changes,
+# so a missed click must never be sent.
+#
+# The template needs two values: the view ("reading" or "live"), then the
+# label. Both go in as JSON text, so they arrive in JavaScript as strings
+# with the right quotes.
+#
+# Reading view and Live Preview draw tasks in different ways:
+#   - Reading view draws every task as a list item (li) with a checkbox in it.
+#   - Live Preview is a text editor (CodeMirror). Each line of the note is one
+#     element with the class "cm-line". A task line is such a line, with the
+#     checkbox drawn in place of the "[ ]". There is no li around it.
+#   - But some blocks in Live Preview are drawn as one finished piece, called
+#     a widget. A callout is one: the whole callout is drawn like in Reading
+#     view, with li elements inside. An embedded note is one too.
+# So in Live Preview the task's text is the text of the checkbox's own li when
+# it has one (a widget), and the text of its own line when it has not.
 FIND_CHECKBOX = """
+  const view = %s, label = %s;
   // The same tab that OPEN_NOTE used (see the note about getLeaf above).
   const leaf = app.workspace.getLeaf(false);
-  // The part of the tab that shows the note in Reading view.
-  const page = leaf.view.containerEl.querySelector('.markdown-reading-view');
-  // Every task (a list item with a checkbox) shown on the page.
-  const tasks = [...page.querySelectorAll('li.task-list-item')];
-  // The one task whose text ends with our label.
-  const task = tasks.find(li => li.textContent.trim().endsWith('%s'));
-  if (!task) { await 1; return 'NOTFOUND ' + tasks.map(li => li.textContent.trim()).join('|'); }
-  // The checkbox inside that task.
-  const box = task.querySelector('input.task-list-item-checkbox');
+  // The part of the tab that shows the note. In Reading view that is the
+  // reading part. In Live Preview it is the editor.
+  const page = leaf.view.containerEl.querySelector(view === 'live' ? '.markdown-source-view' : '.markdown-reading-view');
+  if (!page) { await 1; return 'NOTFOUND the view is not open yet'; }
+  if (view === 'live') {
+    // A precaution. Live Preview may show the raw markdown near the cursor,
+    // and raw markdown has no checkbox. So we put the cursor on line 0, the
+    // title of every test note, away from all the tasks.
+    // We only move it when it is not on line 0 already. Moving the cursor
+    // scrolls the editor back to it, and that would undo the scrolling below
+    // on the next try.
+    const editor = leaf.view.editor;
+    if (editor.getCursor().line !== 0) editor.setCursor({line: 0, ch: 0});
+  }
+  // A task's own text. We work on a copy, so the page itself is not changed.
+  // We leave out the tasks nested inside it, so "parent" is not found when we
+  // look for "child". We also leave out any embedded note inside it, so a
+  // task line that holds an inline embed is not found by the embedded task's
+  // text.
+  const ownText = el => {
+    const c = el.cloneNode(true);
+    c.querySelectorAll('ul, ol, .internal-embed, .markdown-embed').forEach(n => n.remove());
+    return c.textContent.trim();
+  };
+  // The element that holds a checkbox's task: its own li if it has one,
+  // otherwise (Live Preview, a normal line) its own editor line.
+  const holder = box => box.closest('li.task-list-item') || box.closest('.cm-line');
+  // Every task checkbox shown on the page, with the text of its own task.
+  const boxes = [...page.querySelectorAll('input.task-list-item-checkbox')];
+  const tasks = boxes.map(b => ({box: b, text: holder(b) ? ownText(holder(b)) : ''}));
+  // The one task whose own text ends with our label.
+  const task = tasks.find(t => t.text.endsWith(label));
+  if (!task) {
+    // Reading view only draws the part of a long note that is near the screen.
+    // Scroll three screens further down so the next try can find it.
+    // (Live Preview's editor scrolls in its .cm-scroller element. Today all
+    // Live Preview cases use short notes, so this is mostly for Reading view.)
+    const scroller = page.querySelector(view === 'live' ? '.cm-scroller' : '.markdown-preview-view') || page;
+    if (scroller) scroller.scrollTop += scroller.clientHeight * 3;
+    await 1; return 'NOTFOUND ' + tasks.map(t => t.text).join('|');
+  }
+  // The checkbox of that task.
+  const box = task.box;
   // Scroll so the checkbox is in the middle of the screen.
   box.scrollIntoView({block:'center'});
   // Where the checkbox is now, measured from the top left of the window.
   const r = box.getBoundingClientRect();
-  await 1; return Math.round(r.left + r.width/2) + ',' + Math.round(r.top + r.height/2);
+  const x = Math.round(r.left + r.width/2), y = Math.round(r.top + r.height/2);
+  // Make sure the checkbox itself is at that point, and not something on top
+  // of it or empty space (for example because the page is still moving).
+  // If it is not, the next try reads the place again.
+  if (document.elementFromPoint(x, y) !== box) { await 1; return 'NOTFOUND checkbox not at its own middle'; }
+  await 1; return x + ',' + y;
 """
 
 # Clicks at x,y with a real mouse event. Electron's sendInputEvent goes through
@@ -291,6 +483,27 @@ CLICK = """
   page.sendInputEvent({type:'mouseDown', x:%d, y:%d, button:'left', clickCount:1});
   page.sendInputEvent({type:'mouseUp', x:%d, y:%d, button:'left', clickCount:1});
   await 1; return 'clicked';
+"""
+
+# Asks the open note to save its editor text to disk now.
+#
+# Why we need this: Reading view and Live Preview reach the disk in
+# different ways.
+#   - In Reading view the plugin writes the file at once (vault.process).
+#   - In Live Preview the plugin changes the text in the editor. Obsidian
+#     writes the editor text to disk later, about 2 seconds after the last
+#     change.
+# The judge reads the bytes on disk. Without a save, a Live Preview case is
+# judged before the change is on disk. A good change would look like "nothing
+# changed", and a wrong change would also look like "nothing changed". Then a
+# case where no file may change would pass on any build. And the late save
+# would land during the next case and spoil it.
+#
+# We don't wait for save() here, because an eval must finish fast. The
+# waiting happens in Python.
+SAVE_EDITOR = """
+  app.workspace.getLeaf(false).view.save();
+  await 1; return 'saving';
 """
 
 
@@ -330,16 +543,23 @@ def check_cases_are_unambiguous():
 
     The script finds the checkbox on screen by "the task text ends with the
     label", and finds the status byte in the file by searching for
-    "- [ ] label". Both only work if exactly one task matches. Today every
+    "[ ] label". Both only work if exactly one task matches. Today every
     label is unique, but someone adding a case could add, say, "bravo" next to
     "big bravo", and then the click and the check would look at different
     tasks. This check makes that mistake loud instead of silent.
     """
-    for case, note, label, target in CASES:
+    for row in CASES:
+        case, note, label, target, view = case_parts(row)
+        if view not in (READING, LIVE):
+            sys.exit(f"Case '{case}': view '{view}' must be '{READING}' or '{LIVE}'.")
         # Every task the click could hit (in the note we open, and in the
         # file that should change, which is different for the embed case).
         texts = task_lines(NOTES[note])
-        if target != note:
+        if target is None:
+            # A no-change case may click a task drawn from another note (an
+            # embed), so look in every test note for it.
+            texts = [x for text in NOTES.values() for x in task_lines(text)]
+        elif target != note:
             texts += task_lines(NOTES[target])
         matching = [t for t in texts if t.endswith(label)]
         if matching != [label]:
@@ -358,6 +578,11 @@ def describe_change(before, after):
     We do this because a raw dump of the file is hard to read and too long for
     the results table. The plain words show which task the click really hit.
     """
+    # The byte order mark (BOM) is three bytes at the very start of a file.
+    # If it was there before and is gone now, say so in plain words.
+    bom = b"\xef\xbb\xbf"   # the BOM bytes, written as escapes so they stay visible
+    if before.startswith(bom) and not after.startswith(bom):
+        return "the byte order mark (BOM) at the start was lost"
     if len(after) != len(before):
         return "file length changed"
 
@@ -400,6 +625,16 @@ def judge(vault, target, label):
     Returns (passed, plain words saying what happened).
     """
     changed = files_that_changed(vault)
+    if target is None:
+        # The plugin can't map this click safely (a known limit), or must
+        # leave it alone on purpose (a checkbox inside an inline embed in Live
+        # Preview). Either way the only right result is that no file changes
+        # at all.
+        if not changed:
+            return True, "nothing changed, as expected"
+        details = [f"{name}: {describe_change(NOTES[name].encode('utf-8'), (vault / name).read_bytes())}"
+                   for name in sorted(changed)]
+        return False, "changed " + "; ".join(details)
     if not changed:
         return False, "nothing changed"
     if changed != {target}:
@@ -414,9 +649,13 @@ def judge(vault, target, label):
 
     before = NOTES[target].encode("utf-8")
     after = (vault / target).read_bytes()
-    # Where the status character of the clicked task is: the byte right
-    # after "- [" on the line that ends with our label.
-    status_at = before.index(f"- [ ] {label}".encode()) + 3
+    # Where the status character of the clicked task is: the byte right after
+    # "[" on the line that ends with our label. We look for "[ ] label", not
+    # "- [ ] label", because a numbered task is written "2. [ ] second".
+    # The label must be followed by a line ending or the end of the file, so
+    # "real" never matches a task called "reality".
+    pattern = rb"\[ \] " + re.escape(label.encode()) + rb"(\r\n|\r|\n|$)"
+    status_at = re.search(pattern, before).start() + 1
 
     same_length = len(after) == len(before)
     rest_untouched = (after[:status_at] == before[:status_at]
@@ -437,30 +676,39 @@ def judge(vault, target, label):
 # ---------------------------------------------------------------------------
 # One case, and the whole run.
 # ---------------------------------------------------------------------------
-def run_case(vault_name, vault, note, label, target):
-    """Reset the notes, open one, click one checkbox, and judge the result."""
+def run_case(vault_name, vault, note, label, target, view):
+    """Reset the notes, open one in the given view, click one checkbox, and judge the result."""
     write_all_notes(vault)
     time.sleep(0.8)                      # let Obsidian notice the new files
 
-    js(vault_name, OPEN_NOTE % note)
+    js(vault_name, OPEN_NOTE % view_state(note, view))
+    # FIND_CHECKBOX needs the view and the label, as JSON text (see its comment).
+    find = FIND_CHECKBOX % (json.dumps(view), json.dumps(label))
     position = ""
-    # Reading view draws the note a moment after it opens, so we try up to 6
-    # times, about one second apart (about 6 seconds in total).
-    for _ in range(6):
+    # The view draws the note a moment after it opens, and a long note only
+    # as we scroll down, so we try up to 15 times, about one second apart.
+    for _ in range(15):
         time.sleep(1.0)
-        js(vault_name, FIND_CHECKBOX % label)        # this call scrolls it into view
+        js(vault_name, find)                         # this call scrolls it into view
         time.sleep(0.3)                              # let the scrolling finish
-        position = js(vault_name, FIND_CHECKBOX % label)  # this one reads its place
+        position = js(vault_name, find)              # this one reads its place
         # A good answer looks like "412,305". A bad one starts with NOTFOUND.
         if "," in position and not position.startswith("NOTFOUND"):
             break
     else:
-        # The loop ran 6 times without "break": we never found the checkbox.
+        # The loop ran 15 times without "break": we never found the checkbox.
         return False, "could not find the checkbox: " + position[:40]
 
     x, y = map(int, position.split(","))
     js(vault_name, CLICK % (x, y, x, y))             # x and y twice: mouse down, mouse up
     time.sleep(1.5)                      # the plugin writes the file asynchronously
+    if view == LIVE:
+        # In Live Preview the change is only in the editor so far. Save it to
+        # disk now, then wait for the save to finish (see SAVE_EDITOR). We do
+        # this in every Live Preview case, also when no file may change: that
+        # case can only be judged after the full wait.
+        js(vault_name, SAVE_EDITOR)
+        time.sleep(1.5)
     return judge(vault, target, label)
 
 
@@ -484,7 +732,7 @@ def main():
     (So the "before" run is expected to end with 1.)
     """
     parser = argparse.ArgumentParser(
-        description="Click checkboxes in Obsidian's Reading view and check what changed on disk.",
+        description="Click checkboxes in Obsidian's Reading view and Live Preview and check what changed on disk.",
         epilog="Example: python run_ui_tests.py --vault-name msc-testvault "
                "--vault-path PATH/TO/msc-testvault --build builds/pr-fix --run after",
     )
@@ -535,6 +783,11 @@ def main():
             shutil.copyfile(args.build / name, plugin_dir / name)
     # Write the default settings (see DEFAULT_SETTINGS at the top).
     (plugin_dir / "data.json").write_text(json.dumps(DEFAULT_SETTINGS, indent=2), encoding="utf-8")
+    # Make sure the window is on screen, or Reading view draws nothing.
+    shown = js(args.vault_name, SHOW_WINDOW)
+    if shown != "visible":
+        sys.exit("Could not bring the test vault's window on screen, so Reading view "
+                 f"would draw nothing. Obsidian answered: {shown[:200]!r}")
     js(args.vault_name, RELOAD_PLUGIN)
     time.sleep(2)                        # give the plugin time to finish loading
 
@@ -553,16 +806,20 @@ def main():
 
     # 3. Run every case and print expected vs actual.
     print(f"\n=== {args.run.upper()}: build {args.build.name} ===")
-    print(f"{'Case':<16} {'Expected':<42} {'Actual':<50} Result")
+    # The View column says where the click happened: "reading" (Reading view)
+    # or "live" (Live Preview).
+    print(f"{'Case':<20} {'View':<8} {'Expected':<42} {'Actual':<50} Result")
     passed = 0
-    for case, note, label, target in CASES:
-        ok, actual = run_case(args.vault_name, args.vault_path, note, label, target)
+    for row in CASES:
+        case, note, label, target, view = case_parts(row)
+        ok, actual = run_case(args.vault_name, args.vault_path, note, label, target, view)
         if ok:
             passed += 1
-        expected = f"'{label}' -> [{EXPECTED_STATUS}] in {target} only"
+        expected = ("no file changes" if target is None
+                    else f"'{label}' -> [{EXPECTED_STATUS}] in {target} only")
         # The Actual column is 50 characters wide, but we never cut the text:
         # a longer answer just pushes the Result to the right.
-        print(f"{case:<16} {expected:<42} {actual:<50} {'PASS' if ok else 'FAIL'}")
+        print(f"{case:<20} {view:<8} {expected:<42} {actual:<50} {'PASS' if ok else 'FAIL'}")
 
     # 4. Leave the notes clean for the next run.
     write_all_notes(args.vault_path)
