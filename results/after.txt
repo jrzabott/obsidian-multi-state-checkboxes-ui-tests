@@ -1,14 +1,28 @@
 
 === AFTER: build pr-fix ===
-Case             Expected                                   Actual                                             Result
-LF control       'bravo' -> [/] in lf.md only               'bravo' -> [/], other bytes unchanged              PASS
-CRLF             'bravo' -> [/] in crlf.md only             'bravo' -> [/], other bytes unchanged              PASS
-Lone CR          'bravo' -> [/] in cr.md only               'bravo' -> [/], other bytes unchanged              PASS
-Mixed endings    'bravo' -> [/] in mixed.md only            'bravo' -> [/], other bytes unchanged              PASS
-Callout          'after' -> [/] in callout.md only          'after' -> [/], other bytes unchanged              PASS
-Callout inside   'inside' -> [/] in callout.md only         'inside' -> [/], other bytes unchanged             PASS
-Blockquote       'after' -> [/] in blockquote.md only       'after' -> [/], other bytes unchanged              PASS
-Code block       'real' -> [/] in code.md only              'real' -> [/], other bytes unchanged               PASS
-Frontmatter      'real' -> [/] in frontmatter.md only       'real' -> [/], other bytes unchanged               PASS
-Embed            'inner' -> [/] in embedded.md only         'inner' -> [/], other bytes unchanged              PASS
---- 10/10 passed
+Case                 View     Expected                                   Actual                                             Result
+LF control           reading  'bravo' -> [/] in lf.md only               'bravo' -> [/], other bytes unchanged              PASS
+CRLF                 reading  'bravo' -> [/] in crlf.md only             'bravo' -> [/], other bytes unchanged              PASS
+Lone CR              reading  'bravo' -> [/] in cr.md only               'bravo' -> [/], other bytes unchanged              PASS
+Mixed endings        reading  'bravo' -> [/] in mixed.md only            'bravo' -> [/], other bytes unchanged              PASS
+Callout              reading  'after' -> [/] in callout.md only          'after' -> [/], other bytes unchanged              PASS
+Callout inside       reading  'inside' -> [/] in callout.md only         'inside' -> [/], other bytes unchanged             PASS
+Blockquote           reading  'after' -> [/] in blockquote.md only       'after' -> [/], other bytes unchanged              PASS
+Code block           reading  'real' -> [/] in code.md only              'real' -> [/], other bytes unchanged               PASS
+Frontmatter          reading  'real' -> [/] in frontmatter.md only       'real' -> [/], other bytes unchanged               PASS
+Embed                reading  'inner' -> [/] in embedded.md only         'inner' -> [/], other bytes unchanged              PASS
+Fence in list        reading  'real' -> [/] in fence-in-list.md only     'real' -> [/], other bytes unchanged               PASS
+HTML comment         reading  'apple' -> [/] in html-comment.md only     'apple' -> [/], other bytes unchanged              PASS
+Indented code        reading  'real' -> [/] in indented-code.md only     'real' -> [/], other bytes unchanged               PASS
+Tilde fence          reading  'real' -> [/] in tilde.md only             'real' -> [/], other bytes unchanged               PASS
+Nested task          reading  'child' -> [/] in nested.md only           'child' -> [/], other bytes unchanged              PASS
+Ordered list         reading  'second' -> [/] in ordered.md only         'second' -> [/], other bytes unchanged             PASS
+Long note            reading  'bottom' -> [/] in long.md only            'bottom' -> [/], other bytes unchanged             PASS
+Done task above      reading  'pending' -> [/] in ticked.md only         'pending' -> [/], other bytes unchanged            PASS
+Heading embed        reading  no file changes                            nothing changed, as expected                       PASS
+BOM                  reading  'bravo' -> [/] in bom.md only              'bravo' -> [/], other bytes unchanged              PASS
+Live plain           live     'bravo' -> [/] in lf.md only               'bravo' -> [/], other bytes unchanged              PASS
+Live callout inside  live     'inside' -> [/] in callout.md only         'inside' -> [/], other bytes unchanged             PASS
+Live blockquote      live     'after' -> [/] in blockquote.md only       'after' -> [/], other bytes unchanged              PASS
+Live inline embed    live     no file changes                            nothing changed, as expected                       PASS
+--- 24/24 passed

@@ -1,14 +1,28 @@
 
 === BEFORE: build 1.0.2 ===
-Case             Expected                                   Actual                                             Result
-LF control       'bravo' -> [/] in lf.md only               'bravo' -> [/], other bytes unchanged              PASS
-CRLF             'bravo' -> [/] in crlf.md only             nothing changed                                    FAIL
-Lone CR          'bravo' -> [/] in cr.md only               nothing changed                                    FAIL
-Mixed endings    'bravo' -> [/] in mixed.md only            nothing changed                                    FAIL
-Callout          'after' -> [/] in callout.md only          nothing changed                                    FAIL
-Callout inside   'inside' -> [/] in callout.md only         'after' -> [/] instead of 'inside'                 FAIL
-Blockquote       'after' -> [/] in blockquote.md only       nothing changed                                    FAIL
-Code block       'real' -> [/] in code.md only              'fake' -> [/] instead of 'real'                    FAIL
-Frontmatter      'real' -> [/] in frontmatter.md only       'hidden' -> [/] instead of 'real'                  FAIL
-Embed            'inner' -> [/] in embedded.md only         changed embed-host.md: 'host' -> [/]               FAIL
---- 1/10 passed
+Case                 View     Expected                                   Actual                                             Result
+LF control           reading  'bravo' -> [/] in lf.md only               'bravo' -> [/], other bytes unchanged              PASS
+CRLF                 reading  'bravo' -> [/] in crlf.md only             nothing changed                                    FAIL
+Lone CR              reading  'bravo' -> [/] in cr.md only               nothing changed                                    FAIL
+Mixed endings        reading  'bravo' -> [/] in mixed.md only            nothing changed                                    FAIL
+Callout              reading  'after' -> [/] in callout.md only          nothing changed                                    FAIL
+Callout inside       reading  'inside' -> [/] in callout.md only         'after' -> [/] instead of 'inside'                 FAIL
+Blockquote           reading  'after' -> [/] in blockquote.md only       nothing changed                                    FAIL
+Code block           reading  'real' -> [/] in code.md only              'fake' -> [/] instead of 'real'                    FAIL
+Frontmatter          reading  'real' -> [/] in frontmatter.md only       'hidden' -> [/] instead of 'real'                  FAIL
+Embed                reading  'inner' -> [/] in embedded.md only         changed embed-host.md: 'host' -> [/]               FAIL
+Fence in list        reading  'real' -> [/] in fence-in-list.md only     'real' -> [/], other bytes unchanged               PASS
+HTML comment         reading  'apple' -> [/] in html-comment.md only     'apple' -> [/], other bytes unchanged              PASS
+Indented code        reading  'real' -> [/] in indented-code.md only     'real' -> [/], other bytes unchanged               PASS
+Tilde fence          reading  'real' -> [/] in tilde.md only             'fake' -> [/] instead of 'real'                    FAIL
+Nested task          reading  'child' -> [/] in nested.md only           'child' -> [/], other bytes unchanged              PASS
+Ordered list         reading  'second' -> [/] in ordered.md only         'second' -> [/], other bytes unchanged             PASS
+Long note            reading  'bottom' -> [/] in long.md only            'bottom' -> [/], other bytes unchanged             PASS
+Done task above      reading  'pending' -> [/] in ticked.md only         'pending' -> [/], other bytes unchanged            PASS
+Heading embed        reading  no file changes                            changed heading-host.md: 'top' -> [/]              FAIL
+BOM                  reading  'bravo' -> [/] in bom.md only              'bravo' -> [/], other bytes unchanged              PASS
+Live plain           live     'bravo' -> [/] in lf.md only               'bravo' -> [/], other bytes unchanged              PASS
+Live callout inside  live     'inside' -> [/] in callout.md only         nothing changed                                    FAIL
+Live blockquote      live     'after' -> [/] in blockquote.md only       'after' -> [/], other bytes unchanged              PASS
+Live inline embed    live     no file changes                            changed inline-host.md: 'holder ![[inline-source]]' -> [/] FAIL
+--- 11/24 passed
