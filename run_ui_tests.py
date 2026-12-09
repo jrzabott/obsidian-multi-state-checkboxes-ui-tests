@@ -163,6 +163,17 @@ NOTES = {
     "embed-host.md": "# Host\n\n- [ ] host\n\n![[embedded]]\n",
     "embedded.md": "- [ ] inner\n",
 
+    # A task line that embeds a note whose first line holds two tasks. Obsidian
+    # draws "- [ ] - [ ] first-of-two" as a task that holds a list with a second
+    # task, and gives both the same line number (0). The host task has line
+    # number 0 too, because it is the first line of its own note: that is why
+    # this host has no title line. A plugin that counts the tasks of a line
+    # around the clicked checkbox must stop at the edge of the embed, or it
+    # counts the host task as well and changes the second task. Clicking the
+    # first one must change the first one, in embed-in-task-source.md.
+    "embed-in-task-host.md": "- [ ] holder ![[embed-in-task-source]]\n",
+    "embed-in-task-source.md": "- [ ] - [ ] first-of-two\n",
+
     # Three cases raised in the second review of the PR. Each one hides a
     # "- [ ]" line that Obsidian shows as code, not as a checkbox. A plugin that
     # counts checkboxes would change the hidden line instead of the one you click.
@@ -244,6 +255,8 @@ CASES = [
     ("Code block", "code.md", "real", "code.md"),                   # a '- [ ]' inside code must not count
     ("Frontmatter", "frontmatter.md", "real", "frontmatter.md"),    # a '- [ ]' inside frontmatter must not count
     ("Embed", "embed-host.md", "inner", "embedded.md"),             # a task inside an embedded note
+    # The label is the text of the line. A line with two tasks is clicked at its first task.
+    ("Embed in task", "embed-in-task-host.md", "first-of-two", "embed-in-task-source.md"),  # an embed inside a task line
     ("Fence in list", "fence-in-list.md", "real", "fence-in-list.md"),  # a fence inside a list item
     ("HTML comment", "html-comment.md", "apple", "html-comment.md"),    # backticks inside comments
     ("Indented code", "indented-code.md", "real", "indented-code.md"),  # four-space indented code
@@ -444,10 +457,17 @@ FIND_CHECKBOX = """
   // look for "child". We also leave out any embedded note inside it, so a
   // task line that holds an inline embed is not found by the embedded task's
   // text.
+  // One exception: a task with no text of its own, only a second task in it
+  // ("- [ ] - [ ] a", where the outer task is empty). It takes the text of
+  // that list, so the label names the whole line. The outer task comes first
+  // on the page, so it is the one that is found, and that is the first task of
+  // the line.
   const ownText = el => {
     const c = el.cloneNode(true);
+    const nestedList = c.querySelector('ul, ol');
+    const nestedText = nestedList ? nestedList.textContent.trim() : '';
     c.querySelectorAll('ul, ol, .internal-embed, .markdown-embed').forEach(n => n.remove());
-    return c.textContent.trim();
+    return c.textContent.trim() || nestedText;
   };
   // The element that holds a checkbox's task: its own li if it has one,
   // otherwise (Live Preview, a normal line) its own editor line.
@@ -544,11 +564,13 @@ def task_lines(text):
     Return the text of every task in a note, for example ["alpha", "bravo"].
 
     A task is a line with "[" + one character + "] " in it, like "- [ ] alpha"
-    or "> - [ ] inside". We split on all three kinds of line ending.
+    or "> - [ ] inside". We split on all three kinds of line ending. A line
+    can hold more than one task ("- [ ] - [ ] a"). We count it once, with the
+    text after its last "[ ] ", so its label names the line.
     """
     labels = []
     for line in re.split(r"\r\n|\r|\n", text):
-        match = re.search(r"\[.\] (.*)$", line)
+        match = re.search(r"^.*\[.\] (.*)$", line)
         if match:
             labels.append(match.group(1))
     return labels
@@ -658,8 +680,10 @@ def judge(vault, target, label, status):
     # "[" on the line that ends with our label. We look for "[ ] label", not
     # "- [ ] label", because a numbered task is written "2. [ ] second".
     # The label must be followed by a line ending or the end of the file, so
-    # "real" never matches a task called "reality".
-    pattern = rb"\[ \] " + re.escape(label.encode()) + rb"(\r\n|\r|\n|$)"
+    # "real" never matches a task called "reality". If the line holds more than
+    # one task ("- [ ] - [ ] a"), the click is on the first one, so we skip
+    # over the other checkboxes between that one and the label.
+    pattern = rb"\[ \] (?:- \[.\] )*" + re.escape(label.encode()) + rb"(\r\n|\r|\n|$)"
     status_at = re.search(pattern, before).start() + 1
 
     same_length = len(after) == len(before)
