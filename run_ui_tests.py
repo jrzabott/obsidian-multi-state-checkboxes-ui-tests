@@ -342,10 +342,17 @@ VAULT_FOLDER = """
 
 # Returns the source code of the reading-view click handler that is running
 # right now, so we can prove which build is loaded.
+# The handler got a new name in the PR (readingViewEdit); 1.0.2 calls it
+# applyAtCheckboxInReadingMode. We take whichever one the loaded build has.
+HANDLER_NAMES = ("readingViewEdit", "applyAtCheckboxInReadingMode")
 LOADED_HANDLER = f"""
   await 1;
   const plugin = app.plugins.plugins['{PLUGIN_ID}'];
-  return plugin ? plugin.applyAtCheckboxInReadingMode.toString() : 'NOT LOADED';
+  if (!plugin) return 'NOT LOADED';
+  for (const name of {list(HANDLER_NAMES)!r}) {{
+    if (typeof plugin[name] === 'function') return plugin[name].toString();
+  }}
+  return 'NO HANDLER';
 """
 
 # Opens a note in the tab that is open now, in the view the case asks for.
@@ -800,7 +807,7 @@ def main():
     # an eval gives up, so that can really happen. So first we demand that the
     # answer starts like the real method and is long enough to mean something.
     # The real handler source is far longer than 100 characters.
-    looks_real = loaded.startswith("applyAtCheckboxInReadingMode(") and len(loaded) >= 100
+    looks_real = loaded.startswith(tuple(n + "(" for n in HANDLER_NAMES)) and len(loaded) >= 100
     if not looks_real or loaded not in build_code:
         sys.exit("Could not prove that the plugin code running in Obsidian is the build we copied. Stopping.")
 
