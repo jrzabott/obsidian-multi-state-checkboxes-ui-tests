@@ -58,6 +58,11 @@ Only the clicked task changes, only its status character changes, and only in
 the file where that task really lives. With the plugin's default settings one
 click turns "[ ]" into "[/]", so "/" is the only status we accept. Every other
 byte, in every test note, stays exactly the same.
+
+Two cases are different on purpose: a heading embed, and an inline embed in
+Live Preview. The plugin can't map those clicks safely, so it leaves them to
+Obsidian's own toggle, which writes "[x]". There we accept only "[x]", on the
+clicked task, in the file where it lives, with every other byte the same.
 """
 
 import argparse
@@ -104,6 +109,13 @@ DEFAULT_SETTINGS = {
 # see "x" (or anything else that is not "/"), the plugin did not do the work,
 # and the case must fail even if the right line changed.
 EXPECTED_STATUS = "/"
+
+# Some clicks the plugin can't map safely, so it leaves them to Obsidian on
+# purpose. Obsidian's own toggle only knows done and not done, so one click
+# turns "[ ]" into "[x]". That is never worse than no plugin at all: the right
+# task in the right file, only with two states instead of the plugin's cycle.
+# The cases that expect this say so in their row (see CASES).
+OBSIDIAN_TOGGLE = "x"
 
 
 # ---------------------------------------------------------------------------
@@ -177,9 +189,10 @@ NOTES = {
     # A task that is already done sits above the one we click. It must stay as it is.
     "ticked.md": "# Ticked\n- [x] finished\n- [ ] pending\n",
 
-    # A note that embeds only one heading of another note. The PR lists this as
-    # a known limit: the plugin can't map the click safely, so the right result
-    # is that NOTHING changes (1.0.2 changes the host note instead).
+    # A note that embeds only one heading of another note. The plugin can't map
+    # the click safely (the embed shows only part of the note), so it leaves it
+    # to Obsidian's own toggle: "late" must become "[x]" in heading-source.md
+    # (1.0.2 changes the host note instead).
     "heading-host.md": "# Heading host\n\n- [ ] top\n\n![[heading-source#Part B]]\n",
     "heading-source.md": "# Source\n\n## Part A\n- [ ] early\n\n## Part B\n- [ ] late\n",
 
@@ -190,17 +203,13 @@ NOTES = {
 
     # For Live Preview only. The task line "holder" also holds an inline embed
     # of another note, and that note has a task of its own. The embedded task
-    # lives in inline-source.md, and Live Preview's plugin code leaves every
-    # checkbox inside an embed alone. So clicking "embedded-task" must change
-    # NOTHING: not the host line that holds the embed, and not the other note.
+    # lives in inline-source.md, and in Live Preview the plugin leaves every
+    # checkbox inside an embed to Obsidian's own toggle. So clicking
+    # "embedded-task" must make it "[x]" in inline-source.md, and leave the host
+    # line that holds the embed alone.
     "inline-host.md": "# Inline host\n- [ ] holder ![[inline-source]]\n",
     "inline-source.md": "- [ ] embedded-task\n",
 }
-
-# The BOM in bom.md is written as the escape \ufeff, so it stays visible in
-# the source. This check makes sure nobody removed it by accident. Without
-# it, the BOM case would test a plain file and pass for the wrong reason.
-assert NOTES["bom.md"].startswith("\ufeff"), "bom.md must start with a BOM"
 
 # The BOM in bom.md is written as the escape \ufeff, so it stays visible in
 # the source. This check makes sure nobody removed it by accident. Without
@@ -212,11 +221,13 @@ assert NOTES["bom.md"].startswith("\ufeff"), "bom.md must start with a BOM"
 # The test cases.
 #
 # Each row: (case name, note to open, text of the task to click,
-#            file that should change, view).
-# "File that should change" is None when NO file may change at all.
+#            file that should change, view, status we expect).
 # The view is "reading" (Reading view) or "live" (Live Preview). When a row
 # has no view, it is "reading". That is why the Reading view rows below have
 # only four parts.
+# The status we expect is EXPECTED_STATUS ("/", the plugin did the work) when
+# a row has no sixth part. Only the clicks the plugin leaves to Obsidian on
+# purpose say OBSIDIAN_TOGGLE ("x").
 # The comment at the end of each row says what the case proves.
 # ---------------------------------------------------------------------------
 READING = "reading"
@@ -241,7 +252,8 @@ CASES = [
     ("Ordered list", "ordered.md", "second", "ordered.md"),         # "2. [ ]" works like "- [ ]"
     ("Long note", "long.md", "bottom", "long.md"),                  # a task drawn late, far down the note
     ("Done task above", "ticked.md", "pending", "ticked.md"),       # a ticked task above stays ticked
-    ("Heading embed", "heading-host.md", "late", None),             # known limit: nothing may change
+    # A heading embed shows only part of its note, so the plugin leaves the click to Obsidian.
+    ("Heading embed", "heading-host.md", "late", "heading-source.md", READING, OBSIDIAN_TOGGLE),
     ("BOM", "bom.md", "bravo", "bom.md"),                           # the byte order mark at the start stays
 
     # Live Preview cases. Same judge, same bytes on disk, other view.
@@ -251,19 +263,20 @@ CASES = [
     # raw text, so there is nothing to click. We click the task after the quote,
     # which proves the quoted line does not throw the click off.
     ("Live blockquote", "blockquote.md", "after", "blockquote.md", LIVE),
-    ("Live inline embed", "inline-host.md", "embedded-task", None, LIVE),  # inside an inline embed: nothing may change
+    # Inside an inline embed in Live Preview the plugin leaves the click to Obsidian.
+    ("Live inline embed", "inline-host.md", "embedded-task", "inline-source.md", LIVE, OBSIDIAN_TOGGLE),
 ]
 
 
 def case_parts(row):
     """
-    Return the five parts of one case row: (case, note, label, target, view).
+    Return the six parts of one case row: (case, note, label, target, view, status).
 
-    A row may leave out the view. Then the view is "reading".
+    A row may leave out the status, and then also the view. Then the status is
+    EXPECTED_STATUS and the view is "reading".
     """
-    if len(row) == 4:
-        return (*row, READING)
-    return row
+    defaults = (READING, EXPECTED_STATUS)
+    return (*row, *defaults[len(row) - 4:])
 
 
 # ---------------------------------------------------------------------------
@@ -392,9 +405,7 @@ def view_state(note, view):
 # "NOTFOUND" followed by the task texts it did see, separated by "|".
 # It also returns "NOTFOUND" if the checkbox is not really at that point
 # (something covers it, or the page is still moving). A click there would
-# miss, and a missed click changes no file. The cases where no file may
-# change ("Heading embed", "Live inline embed") pass when no file changes,
-# so a missed click must never be sent.
+# miss, and a missed click changes no file, so we try again instead.
 #
 # The template needs two values: the view ("reading" or "live"), then the
 # label. Both go in as JSON text, so they arrive in JavaScript as strings
@@ -502,9 +513,8 @@ CLICK = """
 #     change.
 # The judge reads the bytes on disk. Without a save, a Live Preview case is
 # judged before the change is on disk. A good change would look like "nothing
-# changed", and a wrong change would also look like "nothing changed". Then a
-# case where no file may change would pass on any build. And the late save
-# would land during the next case and spoil it.
+# changed", and a wrong change would also look like "nothing changed". And the
+# late save would land during the next case and spoil it.
 #
 # We don't wait for save() here, because an eval must finish fast. The
 # waiting happens in Python.
@@ -556,17 +566,15 @@ def check_cases_are_unambiguous():
     tasks. This check makes that mistake loud instead of silent.
     """
     for row in CASES:
-        case, note, label, target, view = case_parts(row)
+        case, note, label, target, view, status = case_parts(row)
         if view not in (READING, LIVE):
             sys.exit(f"Case '{case}': view '{view}' must be '{READING}' or '{LIVE}'.")
+        if status not in (EXPECTED_STATUS, OBSIDIAN_TOGGLE):
+            sys.exit(f"Case '{case}': status '{status}' must be EXPECTED_STATUS or OBSIDIAN_TOGGLE.")
         # Every task the click could hit (in the note we open, and in the
-        # file that should change, which is different for the embed case).
+        # file that should change, which is different for the embed cases).
         texts = task_lines(NOTES[note])
-        if target is None:
-            # A no-change case may click a task drawn from another note (an
-            # embed), so look in every test note for it.
-            texts = [x for text in NOTES.values() for x in task_lines(text)]
-        elif target != note:
+        if target != note:
             texts += task_lines(NOTES[target])
         matching = [t for t in texts if t.endswith(label)]
         if matching != [label]:
@@ -617,7 +625,7 @@ def describe_change(before, after):
     return ", ".join(parts)
 
 
-def judge(vault, target, label):
+def judge(vault, target, label, status):
     """
     Decide if one case passed.
 
@@ -626,22 +634,12 @@ def judge(vault, target, label):
       - that file has the same length as before,
       - the only byte that changed is the status character of the clicked task
         (the character between "[" and "]"),
-      - and that character is now EXPECTED_STATUS ("/"), the next step in the
-        plugin's default cycle. Anything else means the plugin didn't handle
-        the click (see the note at EXPECTED_STATUS).
+      - and that character is now the status the case expects: EXPECTED_STATUS
+        ("/", the next step in the plugin's default cycle), or OBSIDIAN_TOGGLE
+        ("x") for a click the plugin leaves to Obsidian on purpose.
     Returns (passed, plain words saying what happened).
     """
     changed = files_that_changed(vault)
-    if target is None:
-        # The plugin can't map this click safely (a known limit), or must
-        # leave it alone on purpose (a checkbox inside an inline embed in Live
-        # Preview). Either way the only right result is that no file changes
-        # at all.
-        if not changed:
-            return True, "nothing changed, as expected"
-        details = [f"{name}: {describe_change(NOTES[name].encode('utf-8'), (vault / name).read_bytes())}"
-                   for name in sorted(changed)]
-        return False, "changed " + "; ".join(details)
     if not changed:
         return False, "nothing changed"
     if changed != {target}:
@@ -668,14 +666,17 @@ def judge(vault, target, label):
     rest_untouched = (after[:status_at] == before[:status_at]
                       and after[status_at + 1:] == before[status_at + 1:])
     new_status = after[status_at:status_at + 1]
-    status_ok = new_status == EXPECTED_STATUS.encode()
+    status_ok = new_status == status.encode()
 
     if same_length and rest_untouched and status_ok:
-        return True, f"'{label}' -> [{EXPECTED_STATUS}], other bytes unchanged"
+        return True, f"'{label}' -> [{status}], other bytes unchanged"
     if same_length and rest_untouched:
-        # The right byte changed, but to the wrong character.
+        # The right byte changed, but to the wrong character. Say who we think
+        # wrote it: "x" where we wanted "/" is Obsidian's toggle, and the other
+        # way round the plugin took a click it should leave to Obsidian.
         shown = new_status.decode("utf-8", errors="replace")
-        return False, f"'{label}' -> [{shown}], expected [{EXPECTED_STATUS}] (not the plugin?)"
+        who = "not the plugin?" if status == EXPECTED_STATUS else "the plugin took it?"
+        return False, f"'{label}' -> [{shown}], expected [{status}] ({who})"
     # Other bytes changed. Say which task (or line) changed instead.
     return False, describe_change(before, after) + f" instead of '{label}'"
 
@@ -683,7 +684,7 @@ def judge(vault, target, label):
 # ---------------------------------------------------------------------------
 # One case, and the whole run.
 # ---------------------------------------------------------------------------
-def run_case(vault_name, vault, note, label, target, view):
+def run_case(vault_name, vault, note, label, target, view, status):
     """Reset the notes, open one in the given view, click one checkbox, and judge the result."""
     write_all_notes(vault)
     time.sleep(0.8)                      # let Obsidian notice the new files
@@ -712,11 +713,11 @@ def run_case(vault_name, vault, note, label, target, view):
     if view == LIVE:
         # In Live Preview the change is only in the editor so far. Save it to
         # disk now, then wait for the save to finish (see SAVE_EDITOR). We do
-        # this in every Live Preview case, also when no file may change: that
-        # case can only be judged after the full wait.
+        # this in every Live Preview case, also when Obsidian's own toggle
+        # writes the file: a late save could still land on top of it.
         js(vault_name, SAVE_EDITOR)
         time.sleep(1.5)
-    return judge(vault, target, label)
+    return judge(vault, target, label, status)
 
 
 def same_folder(a, b):
@@ -818,12 +819,13 @@ def main():
     print(f"{'Case':<20} {'View':<8} {'Expected':<42} {'Actual':<50} Result")
     passed = 0
     for row in CASES:
-        case, note, label, target, view = case_parts(row)
-        ok, actual = run_case(args.vault_name, args.vault_path, note, label, target, view)
+        case, note, label, target, view, status = case_parts(row)
+        ok, actual = run_case(args.vault_name, args.vault_path, note, label, target, view, status)
         if ok:
             passed += 1
-        expected = ("no file changes" if target is None
-                    else f"'{label}' -> [{EXPECTED_STATUS}] in {target} only")
+        expected = f"'{label}' -> [{status}] in {target} only"
+        if status == OBSIDIAN_TOGGLE:
+            expected = "Obsidian's own toggle: " + expected
         # The Actual column is 50 characters wide, but we never cut the text:
         # a longer answer just pushes the Result to the right.
         print(f"{case:<20} {view:<8} {expected:<42} {actual:<50} {'PASS' if ok else 'FAIL'}")

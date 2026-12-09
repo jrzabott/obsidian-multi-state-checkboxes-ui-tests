@@ -30,7 +30,7 @@ Version 1.0.2 finds the line like this: "the clicked checkbox is the 3rd one on 
 - **Callouts and blockquotes.** A task like `> - [ ] inside` shows up on screen, but 1.0.2's pattern doesn't allow the `>` at the start, so it isn't counted in the file. The counts go out of step, and **the click changes the wrong task**, or nothing.
 - **Code blocks and frontmatter.** A line like `- [ ] fake` inside a code block (fenced with ```` ``` ```` or with `~~~`), or inside the properties at the top of the note, is **not** a checkbox on screen, but 1.0.2 still counts it in the file. **The click changes that hidden line.**
 - **Embedded notes.** When a note embeds another note (`![[embedded]]`), the embedded checkboxes appear on screen, but 1.0.2 always edits the note you have open. **The click changes the host note, not the embedded one.**
-- **Heading embeds.** When a note embeds only one heading of another note (`![[note#Heading]]`), 1.0.2 again changes a task in the host note. The PR can't map this click to a line safely, so it lists this as a known limit. The safe result for a known limit is that **nothing changes**.
+- **Heading embeds.** When a note embeds only one heading of another note (`![[note#Heading]]`), 1.0.2 again changes a task in the host note. The embed shows only part of the note, so the PR can't map this click to a line safely. It leaves the click to **Obsidian's own toggle**, which ticks the clicked task (`[x]`) in the right file. That is the same as having no plugin: the right task, only with two states instead of the plugin's cycle.
 
 ## The premises (what we take as true, and why)
 
@@ -40,7 +40,7 @@ Version 1.0.2 finds the line like this: "the clicked checkbox is the 3rd one on 
 4. **"Correct" is strict.** A case passes only if:
    - exactly one file changed, and it's the file where the task really lives,
    - the only byte that changed is the clicked task's status character,
-   - and that character is now `/`.
+   - and that character is now `/` (or `x` in the two cases left to Obsidian on purpose, see premise 10).
    Line endings, other tasks and other files must all stay exactly the same.
 
    Why exactly `/`: with the plugin's default settings, one click moves a task from `[ ]` to `[/]`. If the plugin doesn't handle a click, Obsidian's own code handles it and writes `[x]`. So `[x]` on the right line still means the plugin failed. To make sure the defaults are in place, the script writes the plugin's default settings (`data.json`) into the test vault before every run.
@@ -54,8 +54,8 @@ Version 1.0.2 finds the line like this: "the clicked checkbox is the 3rd one on 
 
    So a typo in the path can't make it write into your real notes.
 9. **Live Preview is tested too.** The PR changes code that Live Preview also uses, so a few cases open the note in Live Preview and click there. The judge is the same: the bytes on disk.
-10. **A click inside an inline embed must change nothing.** In Live Preview, a task line can hold an embedded note (`- [ ] holder ![[inline-source]]`). The embedded note's tasks are drawn inside that line, but they live in another file. The plugin leaves every checkbox inside an embed alone in Live Preview. So a click on the embedded task must change no file at all: not the host line, and not the other note.
-11. **A known limit is tested as "nothing changes", never as "something changes".** When the plugin can't tell which line a click belongs to, the only safe result is that no file changes. So for a known limit, the test passes only if **every test file stays byte for byte the same**. It never passes because "some line changed": a change there would be a guess, and a guess can hit the wrong line.
+10. **A click the plugin can't map goes to Obsidian's own toggle.** Two cases are like that: a heading embed in Reading view (the embed shows only part of its note), and a task in an inline embed in Live Preview (`- [ ] holder ![[inline-source]]`, where the embedded task is drawn inside the host's task line but lives in another file). The plugin leaves both clicks alone, so Obsidian's own toggle runs, as if the plugin were not there. In the script these rows expect `OBSIDIAN_TOGGLE`: the clicked task becomes `[x]`, in the file where it lives, and every other byte stays the same. That is never worse than no plugin. A click that does nothing at all would be worse, and so would a change to the host note.
+11. **A click left to Obsidian is judged as strictly as any other.** It passes only if the clicked task, and nothing else, becomes `[x]`. A `[/]` there would mean the plugin took a click it can't map, and a change anywhere else would mean someone guessed a line.
 
 ## The test cases
 
@@ -79,12 +79,12 @@ Version 1.0.2 finds the line like this: "the clicked checkbox is the 3rd one on 
 | 16 | Ordered list | Reading | `ordered.md` | second | `ordered.md` | A numbered task (`2. [ ]`) works like `- [ ]`. |
 | 17 | Long note | Reading | `long.md` | bottom | `long.md` | A task far down a long note, drawn late by Reading view, still changes its own line. |
 | 18 | Done task above | Reading | `ticked.md` | pending | `ticked.md` | A ticked task above the clicked one stays ticked. |
-| 19 | Heading embed | Reading | `heading-host.md` | late | **nothing** | Known limit. A task in a heading embed (`![[heading-source#Part B]]`) can't be mapped safely, so **no file may change**: not the host, not the source. |
+| 19 | Heading embed | Reading | `heading-host.md` | late | `heading-source.md`, **`[x]`** | A task in a heading embed (`![[heading-source#Part B]]`) can't be mapped safely, so the plugin leaves the click to **Obsidian's own toggle**: `late` becomes `[x]` in `heading-source.md` only, and the host stays as it is. |
 | 20 | BOM | Reading | `bom.md` | bravo | `bom.md` | A note that starts with a byte order mark (BOM, three invisible bytes some Windows editors write) changes the task and keeps the BOM. |
 | 21 | Live plain | Live Preview | `lf.md` | bravo | `lf.md` | A normal task line in Live Preview still works. |
 | 22 | Live callout inside | Live Preview | `callout.md` | inside | `callout.md` | A task inside a callout works in Live Preview too. There the whole callout is drawn as one block (a widget), not line by line. |
 | 23 | Live blockquote | Live Preview | `blockquote.md` | after | `blockquote.md` | A task after a quoted task changes in Live Preview. (Live Preview draws no checkbox for the quoted task itself, so there is nothing to click there.) |
-| 24 | Live inline embed | Live Preview | `inline-host.md` | embedded-task | **nothing** | The task line `holder` holds an inline embed of `inline-source.md`. Clicking the embedded task must change **no file**: not the host line, and not the embedded note. |
+| 24 | Live inline embed | Live Preview | `inline-host.md` | embedded-task | `inline-source.md`, **`[x]`** | The task line `holder` holds an inline embed of `inline-source.md`. The plugin leaves the click to **Obsidian's own toggle**: `embedded-task` becomes `[x]` in `inline-source.md` only, and the host line stays as it is. |
 
 The exact bytes of every note are at the top of [`run_ui_tests.py`](run_ui_tests.py), with a comment on each one.
 
@@ -101,12 +101,12 @@ The exact bytes of every note are at the top of [`run_ui_tests.py`](run_ui_tests
   - Frontmatter: `hidden`, inside the frontmatter, changes instead of `real`.
   - Tilde fence: `fake`, inside the `~~~` code block, changes instead of `real`.
   - Embed: the **host** note changes (`host`) instead of the embedded one.
-  - Heading embed: the **host** note changes (`top`). For this known limit, nothing may change.
+  - Heading embed: the **host** note changes (`top`) instead of `late` in `heading-source.md`.
   - Live inline embed: the **host** line changes (`holder`) when you click the checkbox inside the embed.
 
-**After (PR build): 24 of 24 pass.** In every case where a task should change, only the clicked task changes, in the right file, and every other byte stays the same (line endings and the byte order mark included). In the two cases where nothing may change (Heading embed, Live inline embed), no file changes at all.
+**After (PR build): 24 of 24 pass.** In every case, only the clicked task changes, in the right file, and every other byte stays the same (line endings and the byte order mark included). In 22 cases the plugin writes `[/]`. In the two cases it leaves to Obsidian on purpose (Heading embed, Live inline embed), Obsidian's own toggle writes `[x]` on the clicked task.
 
-The PR build here has **no fallback count**. An earlier version of the PR fell back to counting checkboxes (the 1.0.2 way) when it couldn't find the exact line of a click. The PR removed that fallback. Now, when the plugin can't find the exact line, **the click changes nothing**. That is why the heading embed case passes: it is a click the plugin can't map, and nothing changes.
+The PR build here has **no fallback count**. An earlier version of the PR fell back to counting checkboxes (the 1.0.2 way) when it couldn't find the exact line of a click. The PR removed that fallback. Now, when the plugin can't find the exact line, it **leaves the click to Obsidian**, so the checkbox still works as it would without the plugin. That is why the heading embed case gets `[x]`: it is a click the plugin can't map.
 
 ## How it works
 
@@ -169,7 +169,7 @@ Keep Obsidian open with the test vault while it runs. You don't have to bring th
 
 - Tested on **Obsidian 1.15.1, Windows 11**, at one window size. Other versions or platforms may render differently.
 - The clicks use window positions, so Obsidian's zoom must be at 100%. At other zoom levels the click misses the checkbox, and even the LF control case fails.
-- It covers the cases above. Heading embeds are tested only as a known limit: the test checks that nothing changes. Not covered: block embeds (`![[note#^block]]`), Canvas and hover popovers. The PR lists those as known limits too.
+- It covers the cases above. Heading embeds are tested only as a click left to Obsidian: the test checks that Obsidian's toggle ticks the right task and nothing else. Not covered: block embeds (`![[note#^block]]`), Canvas and hover popovers. The PR leaves those to Obsidian too.
 - It clicks once per case. Cycling through every status isn't tested here. The plugin's own unit tests cover that.
 
 ## Credits and license
