@@ -19,10 +19,10 @@ Nested task          reading  'child' -> [/] in nested.md only           'child'
 Ordered list         reading  'second' -> [/] in ordered.md only         'second' -> [/], other bytes unchanged             PASS
 Long note            reading  'bottom' -> [/] in long.md only            'bottom' -> [/], other bytes unchanged             PASS
 Done task above      reading  'pending' -> [/] in ticked.md only         'pending' -> [/], other bytes unchanged            PASS
-Heading embed        reading  no file changes                            changed heading-host.md: 'top' -> [/]              FAIL
+Heading embed        reading  Obsidian's own toggle: 'late' -> [x] in heading-source.md only changed heading-host.md: 'top' -> [/]              FAIL
 BOM                  reading  'bravo' -> [/] in bom.md only              'bravo' -> [/], other bytes unchanged              PASS
 Live plain           live     'bravo' -> [/] in lf.md only               'bravo' -> [/], other bytes unchanged              PASS
 Live callout inside  live     'inside' -> [/] in callout.md only         nothing changed                                    FAIL
 Live blockquote      live     'after' -> [/] in blockquote.md only       'after' -> [/], other bytes unchanged              PASS
-Live inline embed    live     no file changes                            changed inline-host.md: 'holder ![[inline-source]]' -> [/] FAIL
+Live inline embed    live     Obsidian's own toggle: 'embedded-task' -> [x] in inline-source.md only changed inline-host.md: 'holder ![[inline-source]]' -> [/] FAIL
 --- 11/24 passed
